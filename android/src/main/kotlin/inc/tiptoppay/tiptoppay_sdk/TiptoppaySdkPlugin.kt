@@ -1,0 +1,394 @@
+package inc.tiptoppay.tiptoppay_sdk
+
+import android.app.Activity
+import android.app.Activity.RESULT_CANCELED
+import android.app.Activity.RESULT_OK
+import android.content.Intent
+import android.util.Log
+import androidx.annotation.NonNull
+import com.google.android.gms.common.api.ApiException
+import com.google.android.gms.wallet.*
+import inc.tiptoppay.tiptoppay_sdk.card.Card
+import inc.tiptoppay.tiptoppay_sdk.googlepay.GooglePayUtil
+import inc.tiptoppay.tiptoppay_sdk.threeds.ThreeDsDialogFragment
+
+import io.flutter.embedding.android.FlutterFragmentActivity
+import io.flutter.embedding.engine.plugins.activity.ActivityAware
+import io.flutter.embedding.engine.plugins.activity.ActivityPluginBinding
+import io.flutter.embedding.engine.plugins.FlutterPlugin
+import io.flutter.plugin.common.PluginRegistry
+import io.flutter.plugin.common.PluginRegistry.Registrar
+import io.flutter.plugin.common.MethodCall
+import io.flutter.plugin.common.MethodChannel
+import io.flutter.plugin.common.MethodChannel.MethodCallHandler
+import io.flutter.plugin.common.MethodChannel.Result
+import java.io.UnsupportedEncodingException
+import java.security.InvalidKeyException
+import java.security.NoSuchAlgorithmException
+import javax.crypto.BadPaddingException
+import javax.crypto.IllegalBlockSizeException
+import javax.crypto.NoSuchPaddingException
+
+const val LOAD_PAYMENT_DATA_REQUEST_CODE = 2233
+/** TiptoppaySdkPlugin */
+class TiptoppaySdkPlugin: FlutterPlugin, MethodCallHandler, ActivityAware, PluginRegistry.ActivityResultListener {
+  /// The MethodChannel that will the communication between Flutter and native Android
+  ///
+  /// This local reference serves to register the plugin with the Flutter Engine and unregister it
+  /// when the Flutter Engine is detached from the Activity
+  private lateinit var channel : MethodChannel
+  private var activity: FlutterFragmentActivity? = null
+  private var binding: ActivityPluginBinding? = null
+
+  private var paymentsClient: PaymentsClient? = null
+
+  private var lastPaymentResult: Result? = null
+
+  override fun onAttachedToEngine(flutterPluginBinding: FlutterPlugin.FlutterPluginBinding) {
+    channel = MethodChannel(flutterPluginBinding.binaryMessenger, "tiptoppay_sdk")
+    channel.setMethodCallHandler(this)
+  }
+
+  override fun onDetachedFromEngine(@NonNull binding: FlutterPlugin.FlutterPluginBinding) {
+    channel.setMethodCallHandler(null)
+  }
+
+  override fun onAttachedToActivity(binding: ActivityPluginBinding) {
+    this.activity = binding.activity as? FlutterFragmentActivity
+    this.binding = binding
+    binding.addActivityResultListener(this)
+  }
+
+  override fun onReattachedToActivityForConfigChanges(binding: ActivityPluginBinding) {
+    this.activity = binding.activity as? FlutterFragmentActivity
+    this.binding = binding
+    binding.addActivityResultListener(this)
+  }
+
+  override fun onDetachedFromActivityForConfigChanges() {
+    this.activity = null
+    binding?.removeActivityResultListener(this)
+    binding = null
+  }
+
+  override fun onDetachedFromActivity() {
+    this.activity = null
+    this.paymentsClient = null
+    binding?.removeActivityResultListener(this)
+    binding = null
+  }
+
+  companion object {
+    @JvmStatic
+    fun registerWith(registrar: Registrar) {
+      val channel = MethodChannel(registrar.messenger(), "tiptoppay_sdk")
+      val plugin =TiptoppaySdkPlugin()
+      channel.setMethodCallHandler(plugin)
+      registrar.addActivityResultListener(plugin)
+    }
+  }
+
+  override fun onMethodCall(call: MethodCall, result: Result) {
+    when (call.method) {
+      "isValidNumber" -> {
+        val valid = isValidNumber(call)
+        result.success(valid)
+      }
+      "isValidExpiryDate" -> {
+        val valid = isValidExpiryDate(call)
+        result.success(valid)
+      }
+      "cardCryptogram" -> {
+        val argument = cardCryptogram(call)
+        result.success(argument)
+      }
+      "createHexPacketFromData" -> {
+        val argument = createHexPacketFromData(call)
+        result.success(argument)
+      }
+      "show3ds" -> {
+        show3ds(call, result)
+      }
+      "createPaymentsClient" -> {
+        createPaymentsClient(call, result)
+      }
+      "isGooglePayAvailable" -> {
+        checkIsGooglePayAvailable(call, result)
+      }
+      "requestGooglePayPayment" -> {
+        requestGooglePayPayment(call, result)
+      }
+      else -> {
+        result.notImplemented()
+      }
+    }
+  }
+
+  private fun isValidNumber(call: MethodCall): Boolean {
+    val params = call.arguments as Map<String, Any>
+    val cardNumber = params["cardNumber"] as String
+    return Card.isValidNumber(cardNumber)
+  }
+
+  private fun isValidExpiryDate(call: MethodCall): Boolean {
+    val params = call.arguments as Map<String, Any>
+    val expDate = params["expiryDate"] as String
+    return Card.isValidExpDate(expDate)
+  }
+
+  private fun cardCryptogram(call: MethodCall): Map<String, Any?> {
+    val params = call.arguments as Map<String, Any>
+    val cardNumber = params["cardNumber"] as String
+    val cardDate = params["cardDate"] as String
+    val cardCVC = params["cardCVC"] as String
+    val publicId = params["publicId"] as String
+
+    var cardCryptogram: String? = null
+    var error: String? = null
+
+    try {
+      cardCryptogram = Card.cardCryptogram(cardNumber, cardDate, cardCVC, publicId)
+    } catch (e: UnsupportedEncodingException) {
+      e.printStackTrace()
+      error = "UnsupportedEncodingException"
+    } catch (e: NoSuchPaddingException) {
+      e.printStackTrace()
+      error = "NoSuchPaddingException"
+    } catch (e: NoSuchAlgorithmException) {
+      e.printStackTrace()
+      error = "NoSuchAlgorithmException"
+    } catch (e: BadPaddingException) {
+      e.printStackTrace()
+      error = "BadPaddingException"
+    } catch (e: IllegalBlockSizeException) {
+      e.printStackTrace()
+      error = "IllegalBlockSizeException"
+    } catch (e: InvalidKeyException) {
+      e.printStackTrace()
+      error = "InvalidKeyException"
+    } catch (e: StringIndexOutOfBoundsException) {
+      e.printStackTrace()
+      error = "StringIndexOutOfBoundsException"
+    }
+
+    return mapOf("cryptogram" to cardCryptogram, "error" to error)
+  }
+
+  private fun createHexPacketFromData(call: MethodCall): Map<String, Any?> {
+    val params = call.arguments as Map<String, Any>
+    val cardNumber = params["cardNumber"] as String
+    val cardDate = params["cardDate"] as String
+    val cardCVC = params["cardCVC"] as String
+    val publicId = params["publicId"] as String
+    val publicKey = params["publicKey"] as String
+    val keyVersion = params["keyVersion"] as Int
+
+    var cardCryptogram: String? = null
+    var error: String? = null
+
+    try {
+      cardCryptogram = Card.createHexPacketFromData(cardNumber, cardDate, cardCVC, publicId, publicKey, keyVersion)
+    } catch (e: UnsupportedEncodingException) {
+      e.printStackTrace()
+      error = "UnsupportedEncodingException"
+    } catch (e: NoSuchPaddingException) {
+      e.printStackTrace()
+      error = "NoSuchPaddingException"
+    } catch (e: NoSuchAlgorithmException) {
+      e.printStackTrace()
+      error = "NoSuchAlgorithmException"
+    } catch (e: BadPaddingException) {
+      e.printStackTrace()
+      error = "BadPaddingException"
+    } catch (e: IllegalBlockSizeException) {
+      e.printStackTrace()
+      error = "IllegalBlockSizeException"
+    } catch (e: InvalidKeyException) {
+      e.printStackTrace()
+      error = "InvalidKeyException"
+    } catch (e: StringIndexOutOfBoundsException) {
+      e.printStackTrace()
+      error = "StringIndexOutOfBoundsException"
+    }
+
+    return mapOf("cryptogram" to cardCryptogram, "error" to error)
+  }
+
+  private fun show3ds(call: MethodCall, result: Result) {
+    val params = call.arguments as Map<String, Any>
+    val acsUrl = params["acsUrl"] as String
+    val transactionId = params["transactionId"] as String
+    val paReq = params["paReq"] as String
+
+    activity?.let {
+
+    val dialog = ThreeDsDialogFragment.newInstance(
+        acsUrl,
+        paReq,
+        transactionId
+      )
+      dialog.show(it.supportFragmentManager, "3DS")
+      dialog.setListener(object : ThreeDsDialogFragment.ThreeDSDialogListener {
+        override fun onAuthorizationCompleted(md: String, paRes: String) {
+
+          Log.e("TTP_SDK", "success")
+          Log.e("TTP_SDK", "md: $md")
+          Log.e("TTP_SDK", "paRes: $paRes")
+          
+          result.success(mapOf("md" to md, "paRes" to paRes))
+        }
+
+        override fun onAuthorizationFailed(html: String?) {
+
+          Log.e("TTP_SDK", "failed")
+
+          result.error("AuthorizationFailed", "authorizationFailed", null)
+        }
+
+        override fun onCancel() {
+
+          Log.e("TTP_SDK", "close")
+
+          result.success(null)
+        }
+      })
+    }
+  }
+
+  private fun createPaymentsClient(call: MethodCall, result: Result) {
+    val params = call.arguments as Map<String, Any>
+
+    val environment = when (params["environment"] as String) {
+      "test" -> WalletConstants.ENVIRONMENT_TEST
+      "production" -> WalletConstants.ENVIRONMENT_PRODUCTION
+      else -> WalletConstants.ENVIRONMENT_TEST
+    }
+
+    val activity = activity
+
+    if (activity != null) {
+      paymentsClient = GooglePayUtil.createPaymentsClient(activity, environment)
+      result.success(null)
+    } else {
+      result.error("GooglePayError", "Couldn't create Payments Client", null)
+    }
+
+  }
+
+  private fun checkIsGooglePayAvailable(call: MethodCall, result: Result) {
+    val isReadyToPayJson = GooglePayUtil.isReadyToPayRequest()
+    if (isReadyToPayJson == null) {
+      result.error("GooglePayError", "Google pay is not available", null)
+      return
+    }
+
+    val request = IsReadyToPayRequest.fromJson(isReadyToPayJson.toString())
+
+    if (request == null) {
+      result.error("GooglePayError", "Google pay is not available", null)
+      return
+    }
+
+    paymentsClient?.isReadyToPay(request)?.addOnCompleteListener { completedTask ->
+      try {
+        completedTask.getResult(ApiException::class.java)?.let { available ->
+          result.success(available)
+        }
+      } catch (exception: ApiException) {
+        result.error("GooglePayError", exception.message, null)
+      }
+    }
+  }
+
+  private fun requestGooglePayPayment(call: MethodCall, result: Result) {
+    val params = call.arguments as Map<String, Any>
+    val price = params["price"] as String
+    val currencyCode = params["currencyCode"] as String
+    val countryCode = params["countryCode"] as String
+    val merchantName = params["merchantName"] as String
+    val publicId = params["publicId"] as String
+
+    val paymentDataRequestJson = GooglePayUtil.getPaymentDataRequest(price, currencyCode, countryCode, merchantName, publicId)
+    if (paymentDataRequestJson == null) {
+      result.error("RequestPayment", "Can't fetch payment data request", null)
+      return
+    }
+    val request = PaymentDataRequest.fromJson(paymentDataRequestJson.toString())
+    val paymentsClient = paymentsClient
+    val activity = activity
+
+    lastPaymentResult = result
+
+    if (request != null && paymentsClient != null && activity != null) {
+      AutoResolveHelper.resolveTask(paymentsClient.loadPaymentData(request), activity, LOAD_PAYMENT_DATA_REQUEST_CODE)
+    }
+  }
+
+  override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?): Boolean {
+    if (requestCode == LOAD_PAYMENT_DATA_REQUEST_CODE) {
+      when (resultCode) {
+        RESULT_OK -> {
+          onPaymentOk(data)
+
+        }
+
+        RESULT_CANCELED -> {
+          onPaymentCanceled()
+        }
+
+        AutoResolveHelper.RESULT_ERROR -> {
+          onPaymentError(data)
+        }
+      }
+      return true
+    }
+    return false
+  }
+
+  private fun onPaymentOk(data: Intent?) {
+    if (data == null) {
+      lastPaymentResult?.error("RequestPayment", "Intent is null", null)
+    } else {
+      val paymentData = PaymentData.getFromIntent(data)
+
+      if (paymentData == null) {
+        lastPaymentResult?.error("RequestPayment", "Payment data is null", null)
+      } else {
+        val paymentInfo: String = paymentData.toJson()
+
+        lastPaymentResult?.success(mapOf(
+          "status" to "SUCCESS",
+          "result" to paymentInfo
+        ))
+      }
+    }
+    lastPaymentResult = null
+  }
+
+  private fun onPaymentCanceled() {
+    lastPaymentResult?.success(mapOf(
+      "status" to "CANCELED"
+    ))
+
+    lastPaymentResult = null
+  }
+
+  private fun onPaymentError(data: Intent?) {
+    if (data == null) {
+      lastPaymentResult?.error("RequestPayment", "Intent is null", null)
+    } else {
+      val status = AutoResolveHelper.getStatusFromIntent(data)
+      if (status == null) {
+        lastPaymentResult?.error("RequestPayment", "Status is null", null)
+      } else {
+        lastPaymentResult?.success(mapOf(
+          "status" to "ERROR",
+          "error_code" to status.statusCode,
+          "error_message" to status.statusMessage,
+          "error_description" to status.toString()
+        ))
+      }
+    }
+    lastPaymentResult = null
+  }
+}
