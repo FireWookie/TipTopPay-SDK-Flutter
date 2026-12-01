@@ -10,9 +10,9 @@ import 'package:tiptoppay_sdk_example/network/urls.dart';
 class Api {
   final _network = Network(Url.apiUrl);
 
-  final String basicAuth = 'Basic ' + base64.encode(utf8.encode(Constants.MERCHANT_PUBLIC_ID + ':' + Constants.MERCHANT_SECRET_KEY));
+  final String basicAuth = 'Basic ${base64.encode(utf8.encode('${Constants.merchantPublicId}:${Constants.merchantSecretKey}'))}';
 
-  //final String basicAuth = 'Basic ' + Constants.MERCHANT_PUBLIC_ID + ':' + Constants.MERCHANT_SECRET_KEY;
+  //final String basicAuth = 'Basic ' + Constants.merchantPublicId + ':' + Constants.merchantSecretKey;
 
   Future<Transaction> auth(String cardCryptogramPacket, String amount) async {
     final request = PayRequest(
@@ -29,7 +29,7 @@ class Api {
     final response = await _network.post(
       Url.authUrl,
       headers: {'Content-Type': 'application/json; charset=utf-8'},
-      body: request.toJson(), query: {'publicId': Constants.MERCHANT_PUBLIC_ID},
+      body: request.toJson(), query: {'publicId': Constants.merchantPublicId},
     );
 
     return Transaction.fromJson(response.data);
@@ -50,7 +50,7 @@ class Api {
     final response = await _network.post(
       Url.chargeUrl,
       headers: {'Content-Type': 'application/json; charset=utf-8'},
-      body: request.toJson(), query: {'publicId': Constants.MERCHANT_PUBLIC_ID},
+      body: request.toJson(), query: {'publicId': Constants.merchantPublicId},
     );
 
     return Transaction.fromJson(response.data);
@@ -62,7 +62,7 @@ class Api {
     final response = await _network.post(
       Url.post3ds,
       headers: {'Content-Type': 'application/json; charset=utf-8', 'Authorization': basicAuth},
-      body: request.toJson(), query: {'publicId': Constants.MERCHANT_PUBLIC_ID},
+      body: request.toJson(), query: {'publicId': Constants.merchantPublicId},
     );
 
     return Transaction.fromJson(response.data);
