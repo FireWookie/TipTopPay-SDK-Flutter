@@ -16,10 +16,13 @@ Breaking: new minimum platform requirements. The public Dart API is unchanged.
 * Android: updated native libraries: androidx.core 1.16.0, androidx.fragment 1.8.9,
   play-services-wallet 19.5.0, gson 2.13.2, jsoup 1.21.2.
 * Network requests are logged in debug builds only.
+* Status constants renamed to `statusSuccess`, `statusError`, `statusCanceled`; the 1.x names
+  (`STATUS_SUCCESS`, `STATUS_ERROR`, `STATUS_CANCELED`) still work and are deprecated.
 * Updated dependencies: dio ^5.9.0, plugin_platform_interface ^2.1.8, flutter_lints ^6.0.0.
 * Example app: flutter_bloc 9, equatable 3, loading_overlay 0.7, iOS 15.0; fixed field validation
   errors that were never cleared and a command subscription that crashed on dispose; the Google Pay
-  button no longer references a missing SVG asset, so flutter_svg was removed from the example.
+  button no longer references a missing SVG asset, so flutter_svg was removed from the example. The example no longer contains an API secret:
+  the payment requests it makes need only the public ID.
 * Unit tests for the method channel, payment responses and the native card checks; GitHub Actions CI
   with iOS builds through both CocoaPods and Swift Package Manager.
 

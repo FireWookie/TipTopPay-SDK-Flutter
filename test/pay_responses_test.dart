@@ -9,7 +9,8 @@ void main() {
     test('parses a successful native result and exposes the token', () {
       final response = GooglePayResponse.fromMap({
         'status': statusSuccess,
-        'result': '{"paymentMethodData":{"tokenizationData":{"token":"google-token"}}}',
+        'result':
+            '{"paymentMethodData":{"tokenizationData":{"token":"google-token"}}}',
       });
 
       expect(response.isSuccess, isTrue);
@@ -54,11 +55,22 @@ void main() {
 
     test('maps any other platform code to an error', () {
       final response = ApplePayResponse.fromPlatformException(
-        PlatformException(code: 'PK_PAYMENT_CONVERT_ERROR', message: "Can't convert pk payment"),
+        PlatformException(
+          code: 'PK_PAYMENT_CONVERT_ERROR',
+          message: "Can't convert pk payment",
+        ),
       );
 
       expect(response.isError, isTrue);
       expect(response.errorMessage, "Can't convert pk payment");
     });
+  });
+
+  test('1.x status constant names still match the new ones', () {
+    // ignore: deprecated_member_use_from_same_package
+    expect(
+      [STATUS_SUCCESS, STATUS_ERROR, STATUS_CANCELED],
+      [statusSuccess, statusError, statusCanceled],
+    );
   });
 }
